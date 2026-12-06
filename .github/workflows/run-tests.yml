@@ -33,11 +33,11 @@ jobs:
           - cc: gcc-13
             install: null
             python-version: 3.11
-            runs-on: macos-14
+            runs-on: macos-15
           - cc: gcc-14
             install: null
             python-version: 3.15
-            runs-on: macos-14
+            runs-on: macos-15
           - cc: gcc-14
             install: null
             python-version: 3.15
