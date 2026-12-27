@@ -1,6 +1,7 @@
 # Copyright (C) 2022 Sebastian Pipping <sebastian@pipping.org>
 # Licensed under GPL v2 or later
 
+import os
 from importlib.resources import files
 from unittest import TestCase
 from unittest.mock import patch
@@ -10,6 +11,23 @@ from resolve_march_native._gcc.target_help_parser import (
 
 
 class GetFlagsImpliedByMarchTest(TestCase):
+    @patch.dict(os.environ, COLUMNS='80')
+    def test_long_cpu_value_on_narrow_terminal(self):
+        # GCC wraps the value after "cortex-" at 80 columns (issue #317).
+        cpu = 'cortex-a720+crc+sve2-aes+sve2-sha3+sve2-sm4+nossbs'
+        line = f'  -mcpu=                      \t\t{cpu}'
+
+        def target_help(cmd, *, env, stderr):
+            if int(env['COLUMNS']) < len(line.expandtabs()):
+                return line.replace('cortex-', 'cortex-\n                              ').encode()
+            return line.encode()
+
+        with patch('subprocess.check_output', target_help):
+            flags = get_flags_implied_by_march('native', debug=False)
+
+        self.assertEqual(flags, [f'-mcpu={cpu}'])
+        self.assertEqual(os.environ['COLUMNS'], '80')
+
     def test(self):
         stdout_mock_filename = (files('resolve_march_native._gcc.test')
                                 / 'data' /
