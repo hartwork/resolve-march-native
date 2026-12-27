@@ -86,6 +86,8 @@ def get_flags_implied_by_march(arch: str, gcc=None, debug=True) -> list[str]:
         gcc = 'gcc'
     base_argv = [gcc, '-Q', '--help=target']
     env = os.environ.copy()
+    # Keep long values such as AArch64 -mcpu on one line even in narrow terminals.
+    env['COLUMNS'] = '4096'
     stderr = None if debug else subprocess.DEVNULL
     enforce_c_locale(env)
     try:
