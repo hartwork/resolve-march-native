@@ -1,6 +1,7 @@
 # Copyright (C) 2025 Sebastian Pipping <sebastian@pipping.org>
 # Licensed under GPL v2 or later
 
+import subprocess
 from importlib.resources import files
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -176,3 +177,85 @@ class EngineTest(TestCase):
                 '-Xclang -target-feature -Xclang -xsavec',
                 '-Xclang -target-feature -Xclang -xsaves',
             ])
+
+    def test_aarch64_clang_uses_mcpu(self):
+        native_flags = {
+            '-cc1',
+            '-triple aarch64-unknown-linux-musl',
+            '-target-cpu generic',
+            '-target-feature +v8.2a',
+            '-target-feature +crc',
+            '-target-feature +lse',
+            '-target-feature -sve',
+        }
+        explicit_flags = {
+            '-cc1',
+            '-triple aarch64-unknown-linux-musl',
+            '-target-cpu generic',
+            '-target-feature +v8.2a',
+        }
+        called_with = []
+
+        def fake_get_flag_set(extra_argv):
+            called_with.append(list(extra_argv))
+            if extra_argv == ['-march=native']:
+                return set(native_flags)
+            if extra_argv == ['-mcpu=native']:
+                return set(native_flags)
+            if extra_argv == ['-mcpu=generic']:
+                return set(explicit_flags)
+            raise subprocess.CalledProcessError(1, ['clang', *extra_argv])
+
+        engine = Engine(clang_command='clang', debug=False)
+        options = Mock(keep_minus_features=False)
+        with patch.object(engine, '_get_flag_set', side_effect=fake_get_flag_set):
+            actual_flags = engine.run(options)
+
+        self.assertNotIn(['-march=generic'], called_with)
+        self.assertIn(['-mcpu=native'], called_with)
+        self.assertIn(['-mcpu=generic'], called_with)
+        self.assertEqual(
+            sorted(actual_flags, key=str.lower),
+            [
+                '-mcpu=generic',
+                '-Xclang -target-feature -Xclang +crc',
+                '-Xclang -target-feature -Xclang +lse',
+            ],
+        )
+
+    def test_arm64_clang_falls_back_to_mcpu_when_march_native_fails(self):
+        native_flags = {
+            '-cc1',
+            '-triple arm64-apple-macosx15.0.0',
+            '-target-cpu apple-m1',
+            '-target-feature +aes',
+            '-target-feature +crc',
+        }
+        explicit_flags = {
+            '-cc1',
+            '-triple arm64-apple-macosx15.0.0',
+            '-target-cpu apple-m1',
+            '-target-feature +aes',
+        }
+
+        def fake_get_flag_set(extra_argv):
+            if extra_argv == ['-march=native']:
+                raise subprocess.CalledProcessError(1, ['clang', *extra_argv])
+            if extra_argv == ['-mcpu=native']:
+                return set(native_flags)
+            if extra_argv == ['-mcpu=apple-m1']:
+                return set(explicit_flags)
+            raise AssertionError(f'Unexpected extra_argv: {extra_argv}')
+
+        engine = Engine(clang_command='clang', debug=False)
+        options = Mock(keep_minus_features=False)
+        with patch.object(engine, '_get_flag_set', side_effect=fake_get_flag_set):
+            actual_flags = engine.run(options)
+
+        self.assertEqual(
+            sorted(actual_flags, key=str.lower),
+            [
+                '-mcpu=apple-m1',
+                '-Xclang -target-feature -Xclang +crc',
+            ],
+        )
